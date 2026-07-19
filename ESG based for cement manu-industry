@@ -1,0 +1,195 @@
+import RPi.GPIO as GPIO
+import time
+import requests
+import smtplib
+from email.mime.text import MIMEText
+from email.mime.multipart import MIMEMultipart
+from twilio.rest import Client
+from gpiozero import MotionSensor, LED
+
+# ================= GPIO SETUP =================
+GPIO.setmode(GPIO.BCM)
+GPIO.setwarnings(False)
+
+MQ7_PIN = 17
+PIR_PIN = 21
+TRIG = 23
+ECHO = 24
+TOUCH_PIN = 19
+RED_LED = 12
+YELLOW_LED = 13
+BUTTON_PIN = 5
+
+GPIO.setup(MQ7_PIN, GPIO.IN)
+GPIO.setup(TOUCH_PIN, GPIO.IN)
+GPIO.setup(TRIG, GPIO.OUT)
+GPIO.setup(ECHO, GPIO.IN)
+GPIO.setup(YELLOW_LED, GPIO.OUT)
+GPIO.setup(BUTTON_PIN, GPIO.IN, pull_up_down=GPIO.PUD_UP)
+
+GPIO.output(YELLOW_LED, GPIO.LOW)
+
+# ================= FIXED TEMP & HUMIDITY =================
+TEMPERATURE = 28   # °C
+HUMIDITY = 60      # %
+
+# ================= PIR =================
+pir = MotionSensor(PIR_PIN)
+red_led = LED(RED_LED)
+
+def motion_detected():
+    red_led.on()
+
+def motion_stopped():
+    red_led.off()
+
+pir.when_motion = motion_detected
+pir.when_no_motion = motion_stopped
+
+# ================= SYSTEM STATE =================
+system_enabled = False
+last_button_state = GPIO.HIGH
+touch_handled = False
+
+# ================= THINGSPEAK =================
+API_KEY = "DBLEN5Z5TS55HSLK"
+URL = "https://api.thingspeak.com/update"
+
+# ================= EMAIL =================
+SENDER_EMAIL = "nandinis.ec.nc@cambridge.edu.in"
+RECEIVER_EMAIL = "harshithbai.ecnc@cambridge.edu.in"
+APP_PASSWORD = "ggqvlcpsmpfzilil"
+
+# ================= WHATSAPP =================
+ACCOUNT_SID = "AC88c42f52850c94f79f43e2aa65dd2aeb"
+AUTH_TOKEN = "e5748b94214e066d20c810023add3cc8"
+FROM_WHATSAPP = "whatsapp:+14155238886"
+TO_WHATSAPP = "whatsapp:+917676134193"
+
+# ================= EMAIL FUNCTION =================
+def send_email(subject, body):
+    msg = MIMEMultipart()
+    msg["From"] = SENDER_EMAIL
+    msg["To"] = RECEIVER_EMAIL
+    msg["Subject"] = subject
+    msg.attach(MIMEText(body, "plain"))
+
+    server = smtplib.SMTP("smtp.gmail.com", 587)
+    server.starttls()
+    server.login(SENDER_EMAIL, APP_PASSWORD)
+    server.send_message(msg)
+    server.quit()
+
+# ================= WHATSAPP FUNCTION =================
+def send_whatsapp(message):
+    client = Client(ACCOUNT_SID, AUTH_TOKEN)
+    client.messages.create(
+        body=message,
+        from_=FROM_WHATSAPP,
+        to=TO_WHATSAPP
+    )
+
+# ================= ULTRASONIC =================
+def ultrasonic_distance():
+    GPIO.output(TRIG, False)
+    time.sleep(0.05)
+
+    GPIO.output(TRIG, True)
+    time.sleep(0.00001)
+    GPIO.output(TRIG, False)
+
+    timeout = time.time() + 0.04
+    while GPIO.input(ECHO) == 0:
+        start = time.time()
+        if start > timeout:
+            return None
+
+    timeout = time.time() + 0.04
+    while GPIO.input(ECHO) == 1:
+        stop = time.time()
+        if stop > timeout:
+            return None
+
+    return round(((stop - start) * 34300) / 2, 2)
+
+# ================= START =================
+print("ESG Monitoring System Started")
+print("PIR stabilizing (10 sec)...")
+time.sleep(10)
+print("PIR Ready")
+
+# ================= MAIN LOOP =================
+try:
+    while True:
+
+        # ---------- BUTTON TOGGLE ----------
+        button_state = GPIO.input(BUTTON_PIN)
+        if button_state == GPIO.LOW and last_button_state == GPIO.HIGH:
+            system_enabled = not system_enabled
+            GPIO.output(YELLOW_LED, GPIO.HIGH if system_enabled else GPIO.LOW)
+            print("System", "ENABLED" if system_enabled else "DISABLED (Button)")
+            time.sleep(0.3)
+        last_button_state = button_state
+
+        # ---------- TOUCH TOGGLE (NON-BLOCKING) ----------
+        touch_state = GPIO.input(TOUCH_PIN)
+        if touch_state == GPIO.HIGH and not touch_handled:
+            system_enabled = not system_enabled
+            GPIO.output(YELLOW_LED, GPIO.HIGH if system_enabled else GPIO.LOW)
+            print("System", "ENABLED" if system_enabled else "DISABLED (Touch)")
+            touch_handled = True
+            time.sleep(0.3)
+
+        if touch_state == GPIO.LOW:
+            touch_handled = False
+
+        # ---------- SYSTEM DISABLED ----------
+        if not system_enabled:
+            time.sleep(1)
+            continue
+
+        # ---------- SENSOR READINGS ----------
+        gas = GPIO.input(MQ7_PIN)
+        motion = 1 if pir.motion_detected else 0
+        water = ultrasonic_distance()
+        touch = GPIO.input(TOUCH_PIN)
+
+        temperature = TEMPERATURE
+        humidity = HUMIDITY
+
+        print(f"Gas:{gas} Motion:{motion} Temp:{temperature}C Hum:{humidity}% Water:{water}")
+
+        # ---------- ALERT ----------
+        alert_sent = 0
+        if gas == 1:
+            alert_msg = f"""
+🚨 ESG GAS ALERT 🚨
+Gas: {gas}
+Temperature: {temperature}
+Humidity: {humidity}
+Motion: {motion}
+Water Level: {water}
+"""
+            send_email("🚨 GAS ALERT", alert_msg)
+            send_whatsapp(alert_msg)
+            alert_sent = 1
+
+        # ---------- THINGSPEAK ----------
+        payload = {
+            "api_key": API_KEY,
+            "field1": gas,
+            "field2": temperature,
+            "field3": motion,
+            "field4": water or 0,
+            "field5": touch,
+            "field6": alert_sent
+        }
+
+        response = requests.get(URL, params=payload)
+        print("ThingSpeak response:", response.text)
+
+        time.sleep(15)
+
+except KeyboardInterrupt:
+    GPIO.cleanup()
+    print("🛑 Program stopped")
