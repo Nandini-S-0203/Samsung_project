@@ -1,0 +1,54 @@
+from gpiozero import LED
+from time import sleep
+
+# ====== PINS (BCM) ======
+# North
+N_R = LED(5);  N_Y = LED(6);  N_G = LED(13)
+# East
+E_R = LED(16); E_Y = LED(19); E_G = LED(20)
+# South
+S_R = LED(21); S_Y = LED(26); S_G = LED(12)
+# West
+W_R = LED(7);  W_Y = LED(8);  W_G = LED(25)
+
+# Timings
+GREEN  = 7     # keep between 5–10 seconds
+YELLOW = 2
+PED_ALL_RED = 5
+
+# Helpers
+all_red_leds = [N_R, E_R, S_R, W_R]
+all_yellows  = [N_Y, E_Y, S_Y, W_Y]
+all_greens   = [N_G, E_G, S_G, W_G]
+
+def all_off():
+    for led in all_red_leds + all_yellows + all_greens:
+        led.off()
+
+def all_red():
+    for r in all_red_leds: r.on()
+    for y in all_yellows:  y.off()
+    for g in all_greens:   g.off()
+
+def one_direction_cycle(R, Y, G):
+    # 3 red + 1 green
+    all_red()
+    G.on(); sleep(GREEN)
+    # 3 red + 1 yellow
+    G.off(); Y.on(); sleep(YELLOW)
+    Y.off()
+
+# ====== MAIN LOOP ======
+try:
+    while True:
+        one_direction_cycle(N_R, N_Y, N_G)  # North
+        one_direction_cycle(E_R, E_Y, E_G)  # East
+        one_direction_cycle(S_R, S_Y, S_G)  # South
+        one_direction_cycle(W_R, W_Y, W_G)  # West
+
+        # 4 red (pedestrians)
+        all_red()
+        sleep(PED_ALL_RED)
+
+except KeyboardInterrupt:
+    all_off()
