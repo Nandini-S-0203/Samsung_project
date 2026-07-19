@@ -1,0 +1,21 @@
+from gpiozero import MotionSensor, LED
+import time
+
+pir = MotionSensor(4)
+led1 = LED(14)
+led2 = LED(18)
+
+print("Waiting for PIR to settle...")
+pir.wait_for_no_motion()
+
+while True:
+    pir.wait_for_motion()
+    print("Motion detected!")
+    led1.on()
+    led2.on()
+    time.sleep(0.5)  # small delay
+
+    pir.wait_for_no_motion()
+    print("No motion detected!")
+    led1.off()
+    led2.off()
