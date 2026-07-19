@@ -1,0 +1,25 @@
+from gpiozero import LED, DistanceSensor
+import time
+
+sensor = DistanceSensor(echo=21, trigger=20)
+
+green = LED(27)
+white = LED(18)
+
+while True:
+    distance = sensor.distance * 100
+    print("distance:", distance)
+
+    if distance < 5:
+        green.on()
+        white.off()
+
+    elif distance > 20:
+        white.on()
+        green.off()
+
+    else:
+        green.off()
+        white.off()
+
+    time.sleep(0.5)
