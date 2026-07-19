@@ -1,0 +1,60 @@
+from gpiozero import LED
+from time import sleep
+
+ACTIVE_HIGH = True   # set to False if your LEDs are common-anode (active-low)
+
+# ====== PINS (BCM) ======
+N_R = LED(5,  active_high=ACTIVE_HIGH); N_Y = LED(6,  active_high=ACTIVE_HIGH); N_G = LED(13, active_high=ACTIVE_HIGH)
+E_R = LED(16, active_high=ACTIVE_HIGH); E_Y = LED(19, active_high=ACTIVE_HIGH); E_G = LED(20, active_high=ACTIVE_HIGH)
+S_R = LED(21, active_high=ACTIVE_HIGH); S_Y = LED(26, active_high=ACTIVE_HIGH); S_G = LED(14, active_high=ACTIVE_HIGH)
+W_R = LED(7,  active_high=ACTIVE_HIGH); W_Y = LED(8,  active_high=ACTIVE_HIGH); W_G = LED(25, active_high=ACTIVE_HIGH)
+
+# Group roads for rotation
+ROADS = [
+    {"name": "North", "R": N_R, "Y": N_Y, "G": N_G},
+    {"name": "East",  "R": E_R, "Y": E_Y, "G": E_G},
+    {"name": "South", "R": S_R, "Y": S_Y, "G": S_G},
+    {"name": "West",  "R": W_R, "Y": W_Y, "G": W_G}
+]
+
+# ====== TIMINGS (seconds) ======
+T_ALL_RED = 2       # Step 1: all red
+T_YELLOW  = 2       # Step 2: only current yellow
+T_GREEN   = 2       # Step 3: only current green
+
+def all_red():
+    for d in ROADS:
+        d["R"].on()
+        d["Y"].off()
+        d["G"].off()
+
+try:
+    i = 0
+    while True:
+        curr = ROADS[i]                 # current direction
+
+        # STEP 1: ALL RED
+        all_red()
+        sleep(T_ALL_RED)
+
+        # STEP 2: 3 RED + 1 YELLOW
+        all_red()
+        curr["R"].off()
+        curr["Y"].on()
+        sleep(T_YELLOW)
+
+        # Turn off yellow BEFORE green
+        curr["Y"].off()
+
+        # STEP 3: 3 RED + 1 GREEN
+        curr["G"].on()
+        sleep(T_GREEN)
+
+        # Turn off green before next cycle
+        curr["G"].off()
+
+        # Move to next direction
+        i = (i + 1) % 4
+
+except KeyboardInterrupt:
+    all_red()
