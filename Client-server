@@ -1,0 +1,25 @@
+import socket
+
+# Create socket
+server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+
+# Bind to all interfaces on port 8080
+server_socket.bind(("130.1.48.76", 8080))
+
+# Start listening
+server_socket.listen(1)
+print("Server listening on port 8080...")
+
+# Accept connection
+client_socket, addr = server_socket.accept()
+print(f"Connection from {addr}")
+
+# Receive message
+data = client_socket.recv(1024).decode()
+print("Client says:", data)
+
+# Send reply
+client_socket.send("Hello from server!".encode())
+
+client_socket.close()
+server_socket.close()
